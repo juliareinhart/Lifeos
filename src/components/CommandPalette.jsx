@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { LuSearch, LuListChecks, LuMap, LuTarget, LuFlame, LuNotebookPen } from 'react-icons/lu'
 import { db } from '../db/db'
 import { useUIStore } from '../store/useUIStore'
+import { runCommandPaletteSearch } from '../utils/commandPaletteUtils'
 
 const TYPE_META = {
   routine: { label: 'Routine', icon: LuListChecks, path: '/routines' },
@@ -47,24 +48,16 @@ export default function CommandPalette() {
       return
     }
     let active = true
-    async function run() {
-      const q = query.toLowerCase()
-      const [routines, roadmap, goals, habits, notes] = await Promise.all([
-        db.routines.toArray(),
-        db.roadmap.toArray(),
-        db.goals.toArray(),
-        db.habits.toArray(),
-        db.notes.toArray(),
-      ])
-      const out = []
-      routines.filter((r) => r.title?.toLowerCase().includes(q)).forEach((r) => out.push({ type: 'routine', id: r.id, title: r.title }))
-      roadmap.filter((r) => r.title?.toLowerCase().includes(q)).forEach((r) => out.push({ type: 'roadmap', id: r.id, title: `Day ${r.day}: ${r.title}` }))
-      goals.filter((g) => g.title?.toLowerCase().includes(q)).forEach((g) => out.push({ type: 'goal', id: g.id, title: g.title }))
-      habits.filter((h) => h.title?.toLowerCase().includes(q)).forEach((h) => out.push({ type: 'habit', id: h.id, title: h.title }))
-      notes.filter((n) => n.title?.toLowerCase().includes(q) || n.content?.toLowerCase().includes(q)).forEach((n) => out.push({ type: 'note', id: n.id, title: n.title || 'Untitled note' }))
-      if (active) setResults(out.slice(0, 30))
-    }
-    run()
+
+    runCommandPaletteSearch(
+      db,
+      query,
+      () => active,
+      setResults
+    ).catch((error) => {
+      console.error('Unexpected CommandPalette search error:', error)
+    })
+
     return () => {
       active = false
     }
