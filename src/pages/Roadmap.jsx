@@ -20,6 +20,7 @@ import ProgressBar from '../components/ui/ProgressBar'
 import { db } from '../db/db'
 import { useRoadmap } from '../hooks/useLiveData'
 import { formatDisplayDate, todayKey } from '../utils/dateUtils'
+import { reorderItems } from '../utils/reorderUtils'
 
 const PRIORITY_STYLES = {
   low: 'bg-surface2 dark:bg-surface2-dark text-muted dark:text-muted-dark',
@@ -213,12 +214,8 @@ export default function Roadmap() {
   }
   async function onDrop(targetId) {
     if (!dragEnabled || draggedId === null || draggedId === targetId) return
-    const ordered = [...filteredSorted]
-    const fromIdx = ordered.findIndex((r) => r.id === draggedId)
-    const toIdx = ordered.findIndex((r) => r.id === targetId)
-    const [moved] = ordered.splice(fromIdx, 1)
-    ordered.splice(toIdx, 0, moved)
-    await db.roadmap.bulkPut(ordered.map((r, i) => ({ ...r, order: i })))
+    const ordered = reorderItems(filteredSorted, draggedId, targetId)
+    await db.roadmap.bulkPut(ordered)
     setDraggedId(null)
   }
 
