@@ -15,6 +15,7 @@ import EmptyState from '../components/ui/EmptyState'
 import { db } from '../db/db'
 import { useRoutines, useTodayRoutineLogs } from '../hooks/useLiveData'
 import { todayKey, formatTime } from '../utils/dateUtils'
+import { reorderItems } from '../utils/reorderUtils'
 
 const PRIORITIES = ['low', 'medium', 'high']
 const PRIORITY_STYLES = {
@@ -115,12 +116,8 @@ export default function Routines() {
   }
   async function onDrop(targetId) {
     if (draggedId === null || draggedId === targetId) return
-    const ordered = [...routines]
-    const fromIdx = ordered.findIndex((r) => r.id === draggedId)
-    const toIdx = ordered.findIndex((r) => r.id === targetId)
-    const [moved] = ordered.splice(fromIdx, 1)
-    ordered.splice(toIdx, 0, moved)
-    await db.routines.bulkPut(ordered.map((r, i) => ({ ...r, order: i })))
+    const ordered = reorderItems(routines, draggedId, targetId)
+    await db.routines.bulkPut(ordered)
     setDraggedId(null)
   }
 
