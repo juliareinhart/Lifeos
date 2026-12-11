@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { db, getSettings } from '../db/db'
 import { todayKey } from '../utils/dateUtils'
 import { showAppNotification, closeAppNotifications } from '../utils/notifications'
+import { calculatePhaseTransition } from '../utils/pomodoroUtils'
 
 const LIVE_TAG = 'lifeos-pomodoro-live' // the ongoing "timer running" notification
 const ALERT_TAG = 'lifeos-pomodoro-alert' // the "phase finished" ping
@@ -106,14 +107,14 @@ export const usePomodoroStore = create((set, get) => ({
     closeAppNotifications(LIVE_TAG)
     if (phase === 'focus') {
       await db.pomodoro.add({ date: todayKey(), duration: d.focus, createdAt: new Date().toISOString() })
-      const nextCount = sessionsInCycle + 1
-      const next = nextCount % d.beforeLong === 0 ? 'longBreak' : 'break'
-      set({ running: false, endAt: null, phase: next, secondsLeft: d[next] * 60, sessionsInCycle: nextCount })
+      const transition = calculatePhaseTransition(phase, sessionsInCycle, d)
+      set({ running: false, endAt: null, ...transition })
       if (settings?.notificationsEnabled) {
         showAppNotification('✅ Focus session complete!', { body: 'Time for a break.', tag: ALERT_TAG, icon: './icons/icon-192.png' })
       }
     } else {
-      set({ running: false, endAt: null, phase: 'focus', secondsLeft: d.focus * 60 })
+      const transition = calculatePhaseTransition(phase, sessionsInCycle, d)
+      set({ running: false, endAt: null, ...transition })
       if (settings?.notificationsEnabled) {
         showAppNotification('⚡ Break finished!', { body: 'Ready to focus again?', tag: ALERT_TAG, icon: './icons/icon-192.png' })
       }
