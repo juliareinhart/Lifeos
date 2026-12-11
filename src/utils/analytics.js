@@ -8,12 +8,33 @@ import { lastNDays, todayKey, startOfWeek, formatDisplayDate } from './dateUtils
 export function buildDailySeries(routines, routineLogs, habits, habitLogs, roadmap, pomodoroSessions, days = 365, today = todayKey()) {
   const logsByDate = groupLogsByDate(routineLogs)
   const dates = lastNDays(days, today)
+
+  if (!dates.length) return []
+
+  const habitCountsByDate = new Map()
+  for (const log of habitLogs) {
+    if (!log.completed) continue
+    habitCountsByDate.set(log.date, (habitCountsByDate.get(log.date) ?? 0) + 1)
+  }
+
+  const roadmapCountsByDate = new Map()
+  for (const item of roadmap) {
+    if (!item.completed || !item.completedAt) continue
+    const date = item.completedAt.slice(0, 10)
+    roadmapCountsByDate.set(date, (roadmapCountsByDate.get(date) ?? 0) + 1)
+  }
+
+  const pomodoroCountsByDate = new Map()
+  for (const session of pomodoroSessions) {
+    pomodoroCountsByDate.set(session.date, (pomodoroCountsByDate.get(session.date) ?? 0) + 1)
+  }
+
   return dates.map((date) => {
     const routinePct = dayCompletionPercent(date, routines, logsByDate)
-    const hLogsForDay = habitLogs.filter((l) => l.date === date && l.completed)
-    const habitPct = habits.length ? Math.round((hLogsForDay.length / habits.length) * 100) : 0
-    const roadmapDoneToday = roadmap.filter((r) => r.completed && r.completedAt && r.completedAt.slice(0, 10) === date).length
-    const pomodoroToday = pomodoroSessions.filter((p) => p.date === date).length
+    const habitCount = habitCountsByDate.get(date) ?? 0
+    const habitPct = habits.length ? Math.round((habitCount / habits.length) * 100) : 0
+    const roadmapDoneToday = roadmapCountsByDate.get(date) ?? 0
+    const pomodoroToday = pomodoroCountsByDate.get(date) ?? 0
     const score = computeDailyScore({ routinePct, habitPct, roadmapDoneToday, pomodoroToday })
     return { date, routinePct, habitPct, score, roadmapDoneToday }
   })
