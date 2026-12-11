@@ -7,6 +7,10 @@ import { calculatePhaseTransition } from '../utils/pomodoroUtils'
 const LIVE_TAG = 'lifeos-pomodoro-live' // the ongoing "timer running" notification
 const ALERT_TAG = 'lifeos-pomodoro-alert' // the "phase finished" ping
 
+function handleNotificationError(error) {
+  console.error('Pomodoro notification failed:', error)
+}
+
 function durationsFromSettings(settings) {
   if (!settings) return { focus: 25, break: 5, longBreak: 15, beforeLong: 4 }
   return {
@@ -77,14 +81,14 @@ export const usePomodoroStore = create((set, get) => ({
   start(settings) {
     if (get().running || get().secondsLeft <= 0) return
     set({ running: true, endAt: Date.now() + get().secondsLeft * 1000 })
-    showLiveNotification(settings)
+    showLiveNotification(settings).catch(handleNotificationError)
   },
 
   pause() {
     if (!get().running) return
     const remaining = Math.max(0, Math.round((get().endAt - Date.now()) / 1000))
     set({ running: false, secondsLeft: remaining, endAt: null })
-    closeAppNotifications(LIVE_TAG)
+    closeAppNotifications(LIVE_TAG).catch(handleNotificationError)
   },
 
   toggle(settings) {
@@ -94,7 +98,7 @@ export const usePomodoroStore = create((set, get) => ({
   reset(settings) {
     const d = durationsFromSettings(settings)
     set({ running: false, endAt: null, secondsLeft: d[get().phase] * 60 })
-    closeAppNotifications(LIVE_TAG)
+    closeAppNotifications(LIVE_TAG).catch(handleNotificationError)
   },
 
   async skip(settings) {
@@ -104,19 +108,31 @@ export const usePomodoroStore = create((set, get) => ({
   async _completePhase(settings) {
     const d = durationsFromSettings(settings)
     const { phase, sessionsInCycle } = get()
-    closeAppNotifications(LIVE_TAG)
+    closeAppNotifications(LIVE_TAG).catch(handleNotificationError)
     if (phase === 'focus') {
-      await db.pomodoro.add({ date: todayKey(), duration: d.focus, createdAt: new Date().toISOString() })
+      try {
+        await db.pomodoro.add({ date: todayKey(), duration: d.focus, createdAt: new Date().toISOString() })
+      } catch (error) {
+        set({
+          running: false,
+          endAt: null,
+          phase: 'focus',
+          secondsLeft: d.focus * 60,
+        })
+        console.error('Pomodoro session persistence failed:', error)
+        return
+      }
+
       const transition = calculatePhaseTransition(phase, sessionsInCycle, d)
       set({ running: false, endAt: null, ...transition })
       if (settings?.notificationsEnabled) {
-        showAppNotification('✅ Focus session complete!', { body: 'Time for a break.', tag: ALERT_TAG, icon: './icons/icon-192.png' })
+        showAppNotification('✅ Focus session complete!', { body: 'Time for a break.', tag: ALERT_TAG, icon: './icons/icon-192.png' }).catch(handleNotificationError)
       }
     } else {
       const transition = calculatePhaseTransition(phase, sessionsInCycle, d)
       set({ running: false, endAt: null, ...transition })
       if (settings?.notificationsEnabled) {
-        showAppNotification('⚡ Break finished!', { body: 'Ready to focus again?', tag: ALERT_TAG, icon: './icons/icon-192.png' })
+        showAppNotification('⚡ Break finished!', { body: 'Ready to focus again?', tag: ALERT_TAG, icon: './icons/icon-192.png' }).catch(handleNotificationError)
       }
     }
   },
@@ -128,6 +144,8 @@ export const usePomodoroStore = create((set, get) => ({
 // floating widget is minimized/collapsed — as long as the LifeOS tab/window
 // itself is still open.
 let tickerStarted = false
+let completionPending = false
+
 function startTicker() {
   if (tickerStarted) return
   tickerStarted = true
@@ -136,8 +154,33 @@ function startTicker() {
     if (!running || !endAt) return
     const remaining = Math.round((endAt - Date.now()) / 1000)
     if (remaining <= 0) {
-      const settings = await getSettings()
-      usePomodoroStore.getState()._completePhase(settings)
+      if (completionPending) return
+      completionPending = true
+
+      try {
+        const settings = await getSettings()
+        const current = usePomodoroStore.getState()
+
+        // Do not complete a timer that was stopped or restarted
+        // while settings were being retrieved.
+        if (!current.running || current.endAt !== endAt) return
+
+        await current._completePhase(settings)
+      } catch (error) {
+        const current = usePomodoroStore.getState()
+
+        if (current.running && current.endAt === endAt) {
+          usePomodoroStore.setState({
+            running: false,
+            endAt: null,
+          })
+          closeAppNotifications(LIVE_TAG).catch(handleNotificationError)
+        }
+
+        console.error('Automatic Pomodoro phase completion failed:', error)
+      } finally {
+        completionPending = false
+      }
     } else {
       usePomodoroStore.setState({ secondsLeft: remaining })
     }
